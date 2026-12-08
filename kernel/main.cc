@@ -7,6 +7,7 @@
 #include "arch/x86/pic.h"
 #include "arch/x86/platform.h"
 #include "apps/demo.h"
+#include "apps/shell.h"
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
 #include "kernel/guard.h"
@@ -127,11 +128,12 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 	{
 		GuardedSection section;
 		kout << online << " of " << Platform::cpuCount() << " CPU(s) running" << endl;
-		kout << "F7: kill/restart thread A  F8: race test  F9: ping  F10: page fault" << endl;
-		kout << "F11: breakpoint  F12: keyboard core  Ctrl+Alt+Del: reboot  Type something!" << endl;
+		kout << "F5/F6/F7: kill/restart thread F/E/A  F8: race test  F9: ping  F10: page fault" << endl;
+		kout << "F11: breakpoint  F12: shell core  Ctrl+Alt+Del: reboot  Type something!" << endl;
 	}
 
 	Demo::start();
+	Shell::start();
 	Scheduler::startCurrentCore();
 }
 

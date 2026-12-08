@@ -2,6 +2,7 @@
 #include "arch/x86/lapic.h"
 #include "kernel/core.h"
 #include "kernel/debug.h"
+#include "kernel/sync/bell.h"
 #include "kernel/thread/scheduler.h"
 #include "kernel/vectors.h"
 
@@ -24,6 +25,9 @@ void Timer::epilogue() {
 	unsigned cpu = Core::id();
 	if (ticks(cpu) % STATUS_EVERY == 0) {
 		showStatus(cpu);
+	}
+	if (cpu == 0) {
+		Bellringer::check(now());   // one core is enough to keep the time
 	}
 	Scheduler::resume();   // time slice over: next thread
 }

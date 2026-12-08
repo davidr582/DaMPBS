@@ -27,6 +27,8 @@ void Thread::reset() {
 	kassert(thread_state == State::EXITED || thread_state == State::NEW);
 	thread_state = State::NEW;
 	kill_requested = false;
+	next = nullptr;
+	waiting_in = nullptr;
 	prepareStack();
 }
 

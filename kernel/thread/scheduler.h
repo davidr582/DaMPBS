@@ -2,11 +2,12 @@
 // Multiprocessor scheduler: one ready list for all cores, round robin, preemptive
 //
 // All functions except readyCount() must be called while holding the Guard (epilogue
-// level, or inside a GuardedSection). The guard protects the ready list and is held
-// across every context switch, so no other core can pick a thread before its context
-// has been saved completely.
+// level, or inside a GuardedSection). The guard protects the ready list and the waiting
+// rooms and is held across every context switch, so no other core can pick a thread
+// before its context has been saved completely.
 
 #include "kernel/thread/thread.h"
+#include "kernel/thread/threadqueue.h"
 
 class Scheduler {
 public:
@@ -23,10 +24,16 @@ public:
 	// Give up the core: the current thread goes to the end of the ready list
 	static void resume();
 
+	// Put the current thread to sleep in `room` until wakeup() (not from an epilogue)
+	static void block(WaitingRoom& room);
+
+	// Take a blocked thread out of its waiting room and make it ready
+	static void wakeup(Thread& thread);
+
 	// End the current thread
 	[[noreturn]] static void exit();
 
-	// End any thread: ready ones are removed, running ones on other cores get an IPI
+	// End any thread: ready or blocked ones are removed, running ones on other cores get an IPI
 	static void kill(Thread& thread);
 
 	// Thread running on the executing core
@@ -40,6 +47,5 @@ public:
 
 private:
 	static void switchTo(Thread& next);
-	static Thread* takeReady();
-	static void removeReady(Thread& thread);
+	static void switchToNext();
 };

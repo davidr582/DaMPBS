@@ -37,16 +37,22 @@ namespace {
 
 	IdleThread idle_threads[Config::CPU_MAX];
 
-	// The ready list (protected by the guard)
-	Thread* ready_head = nullptr;
-	Thread* ready_tail = nullptr;
-	unsigned ready_count = 0;
+	ThreadQueue ready_list;          // protected by the guard
+	unsigned ready_count = 0;        // copy of ready_list.size() for readers without the guard
 
 	// Cores currently running their idle thread (bit = core index, protected by the guard)
 	uint32_t idle_cores = 0;
 
 	bool isIdle(const Thread& thread) {
 		return &thread >= &idle_threads[0] && &thread < &idle_threads[Config::CPU_MAX];
+	}
+
+	void updateReadyCount() { __atomic_store_n(&ready_count, ready_list.size(), __ATOMIC_RELAXED); }
+
+	Thread* takeReady() {
+		Thread* thread = ready_list.dequeue();
+		updateReadyCount();
+		return thread;
 	}
 
 	// Wakeup IPI: the interrupt alone ends `hlt` in the idle thread, nothing else to do
@@ -74,16 +80,10 @@ void Scheduler::init() {
 
 void Scheduler::ready(Thread& thread) {
 	kassert(Guard::active());
-	kassert(thread.thread_state == Thread::State::NEW || thread.thread_state == Thread::State::RUNNING);
+	kassert(thread.thread_state != Thread::State::READY && thread.thread_state != Thread::State::EXITED);
 	thread.thread_state = Thread::State::READY;
-	thread.next = nullptr;
-	if (ready_tail == nullptr) {
-		ready_head = &thread;
-	} else {
-		ready_tail->next = &thread;
-	}
-	ready_tail = &thread;
-	__atomic_store_n(&ready_count, ready_count + 1, __ATOMIC_RELAXED);
+	ready_list.enqueue(thread);
+	updateReadyCount();
 
 	// Wake one sleeping core (if any) so the thread does not wait for the next timer tick
 	if (idle_cores != 0) {
@@ -94,39 +94,8 @@ void Scheduler::ready(Thread& thread) {
 	}
 }
 
-Thread* Scheduler::takeReady() {
-	Thread* thread = ready_head;
-	if (thread != nullptr) {
-		ready_head = thread->next;
-		if (ready_head == nullptr) {
-			ready_tail = nullptr;
-		}
-		thread->next = nullptr;
-		__atomic_store_n(&ready_count, ready_count - 1, __ATOMIC_RELAXED);
-	}
-	return thread;
-}
-
-void Scheduler::removeReady(Thread& thread) {
-	Thread** link = &ready_head;
-	Thread* previous = nullptr;
-	while (*link != nullptr && *link != &thread) {
-		previous = *link;
-		link = &(*link)->next;
-	}
-	if (*link == nullptr) {
-		return;
-	}
-	*link = thread.next;
-	if (ready_tail == &thread) {
-		ready_tail = previous;
-	}
-	thread.next = nullptr;
-	__atomic_store_n(&ready_count, ready_count - 1, __ATOMIC_RELAXED);
-}
-
 // Switch the executing core from the current thread to `next`.
-// The caller has already decided what happens to the current thread (ready list, exited).
+// The caller has already decided what happens to the current thread (ready, blocked, exited).
 void Scheduler::switchTo(Thread& next) {
 	unsigned cpu = Core::id();
 	Thread& current = active();
@@ -149,11 +118,10 @@ void Scheduler::switchTo(Thread& next) {
 	// back again (the guard is still held) – possibly on another core
 }
 
-void Scheduler::onKillRequest() {
-	kassert(Guard::active());
-	if (active().kill_requested) {
-		exit();
-	}
+// The current thread cannot continue: run the next ready thread or this core's idle thread
+void Scheduler::switchToNext() {
+	Thread* next = takeReady();
+	switchTo(next != nullptr ? *next : idle_threads[Core::id()]);
 }
 
 void Scheduler::resume() {
@@ -162,8 +130,7 @@ void Scheduler::resume() {
 		return;  // scheduling has not started on this core yet
 	}
 	Thread& current = active();
-	Thread* next = takeReady();
-	if (next == nullptr) {
+	if (readyCount() == 0) {
 		return;  // nothing else to run: keep going
 	}
 
@@ -172,7 +139,33 @@ void Scheduler::resume() {
 	} else if (!isIdle(current)) {
 		ready(current);
 	}
-	switchTo(*next);
+	switchToNext();
+}
+
+void Scheduler::block(WaitingRoom& room) {
+	kassert(Guard::active());
+	Thread& current = active();
+	kassert(!isIdle(current));
+	current.thread_state = Thread::State::BLOCKED;
+	current.waiting_in = &room;
+	room.enqueue(current);
+	switchToNext();
+	// woken up (wakeup() has removed us from the room)
+}
+
+void Scheduler::wakeup(Thread& thread) {
+	kassert(Guard::active());
+	kassert(thread.thread_state == Thread::State::BLOCKED && thread.waiting_in != nullptr);
+	thread.waiting_in->remove(thread);
+	thread.waiting_in = nullptr;
+	ready(thread);
+}
+
+void Scheduler::onKillRequest() {
+	kassert(Guard::active());
+	if (active().kill_requested) {
+		exit();
+	}
 }
 
 void Scheduler::exit() {
@@ -180,8 +173,7 @@ void Scheduler::exit() {
 	Thread& current = active();
 	kassert(!isIdle(current));
 	current.thread_state = Thread::State::EXITED;
-	Thread* next = takeReady();
-	switchTo(next != nullptr ? *next : idle_threads[Core::id()]);
+	switchToNext();
 	panic("exited thread was resumed");
 }
 
@@ -189,9 +181,14 @@ void Scheduler::kill(Thread& thread) {
 	kassert(Guard::active());
 	switch (thread.thread_state) {
 		case Thread::State::READY:
-			removeReady(thread);
+			ready_list.remove(thread);
+			updateReadyCount();
 			thread.thread_state = Thread::State::EXITED;
-			thread.running_on = Thread::NO_CORE;
+			break;
+		case Thread::State::BLOCKED:
+			thread.waiting_in->abandon(thread);
+			thread.waiting_in = nullptr;
+			thread.thread_state = Thread::State::EXITED;
 			break;
 		case Thread::State::RUNNING:
 			if (&thread == &active()) {

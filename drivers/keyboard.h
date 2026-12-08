@@ -2,16 +2,21 @@
 // Keyboard driver
 //
 // prologue: fetch scan codes from the controller, decode them, buffer the keys
-// epilogue: take the keys out of the buffer and act on them
+// epilogue: announce the new keys through a semaphore
+// read():   threads block until a key is available
 
 #include "drivers/keydecoder.h"
 #include "kernel/interrupts.h"
 #include "kernel/sync/irqlock.h"
+#include "kernel/sync/semaphore.h"
 
 class Keyboard : public Gate {
 public:
 	// Set up the controller and route the keyboard interrupt to all cores
 	void init();
+
+	// Next key press; blocks the calling thread until there is one (level 0)
+	Key read();
 
 	bool prologue(InterruptFrame& frame) override;
 	void epilogue() override;
@@ -24,9 +29,9 @@ private:
 	KeyDecoder decoder;
 	Key buffer[BUFFER_SIZE];
 	unsigned first = 0, count = 0;
+	unsigned unannounced = 0;      // keys stored by prologues, not yet signalled
 
-	bool take(Key& key);
-	void onKey(const Key& key);
+	Semaphore available;           // one unit per key in the buffer (guard)
 };
 
 extern Keyboard keyboard;

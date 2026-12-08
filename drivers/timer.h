@@ -16,6 +16,8 @@ public:
 
 	// Ticks counted on a core since it started its timer
 	uint64_t ticks(unsigned cpu) const { return __atomic_load_n(&tick_count[cpu], __ATOMIC_RELAXED); }
+	// System time in ticks (the BSP's counter)
+	uint64_t now() const { return ticks(0); }
 
 	bool prologue(InterruptFrame& frame) override;
 	void epilogue() override;

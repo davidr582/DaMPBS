@@ -1,11 +1,6 @@
 #include "drivers/keyboard.h"
-#include "apps/demo.h"
 #include "arch/x86/ioapic.h"
-#include "arch/x86/lapic.h"
 #include "arch/x86/ps2.h"
-#include "kernel/core.h"
-#include "kernel/debug.h"
-#include "kernel/racetest.h"
 #include "kernel/vectors.h"
 
 namespace {
@@ -35,63 +30,36 @@ bool Keyboard::prologue(InterruptFrame&) {
 		if (!decoder.feed(byte, key)) {
 			continue;
 		}
-		// The emergency exit must work even if epilogues are stuck
+		// The emergency exit must work even if no thread reads the keyboard
 		if (key.special == Key::DELETE && key.has(Key::CTRL) && key.has(Key::ALT)) {
 			Ps2::reboot();
 		}
 		if (count < BUFFER_SIZE) {
 			buffer[(first + count) % BUFFER_SIZE] = key;
 			++count;
+			++unannounced;
 		}  // else: drop the key, nobody is reading
 	}
-	return count > 0;
-}
-
-bool Keyboard::take(Key& key) {
-	LockGuard<IrqSpinlock> hold(lock);
-	if (count == 0) {
-		return false;
-	}
-	key = buffer[first];
-	first = (first + 1) % BUFFER_SIZE;
-	--count;
-	return true;
+	return unannounced > 0;
 }
 
 void Keyboard::epilogue() {
-	Key key;
-	while (take(key)) {
-		onKey(key);
+	unsigned keys;
+	{
+		LockGuard<IrqSpinlock> hold(lock);
+		keys = unannounced;
+		unannounced = 0;
+	}
+	while (keys-- > 0) {
+		available.signal();
 	}
 }
 
-// For now: echo on the console and a few test functions (a reading API follows with threads)
-void Keyboard::onKey(const Key& key) {
-	switch (key.special) {
-		case Key::F7:
-			Demo::toggleFirst();
-			return;
-		case Key::F8:
-			RaceTest::start();
-			return;
-		case Key::F9:
-			Core::out() << "ping others" << endl;
-			LApic::sendIpiToOthers(Vector::PING);
-			return;
-		case Key::F10:
-			// beyond the identity mapped 4 GiB: fatal page fault
-			*reinterpret_cast<volatile uint64_t*>(0x123400000000) = 42;
-			return;
-		case Key::F11:
-			asm volatile("int3");  // exercise the exception path
-			return;
-		case Key::F12:
-			Core::out() << "keyboard IRQ" << endl;
-			return;
-		default:
-			break;
-	}
-	if (key.printable()) {
-		kout << key.character << flush;
-	}
+Key Keyboard::read() {
+	available.wait();
+	LockGuard<IrqSpinlock> hold(lock);
+	Key key = buffer[first];
+	first = (first + 1) % BUFFER_SIZE;
+	--count;
+	return key;
 }
