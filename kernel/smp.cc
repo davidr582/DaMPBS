@@ -5,6 +5,7 @@
 #include "kernel/config.h"
 #include "kernel/core.h"
 #include "kernel/debug.h"
+#include "kernel/guard.h"
 #include "lib/string.h"
 
 extern "C" {
@@ -70,12 +71,12 @@ unsigned Smp::startApplicationProcessors() {
 	memcpy(reinterpret_cast<void*>(Config::AP_TRAMPOLINE_ADDRESS), ap_trampoline_begin, size);
 
 	for (unsigned cpu = 1; cpu < usableCores(); ++cpu) {
-		if (startCore(cpu)) {
-			kout << "  CPU " << cpu << " (APIC " << Platform::apicId(cpu) << ") online" << endl;
-		} else {
-			kout << "  CPU " << cpu << " (APIC " << Platform::apicId(cpu) << ") did not respond" << endl;
-		}
+		bool started = startCore(cpu);
+		GuardedSection section;  // other cores run now: kout is shared
+		kout << "  CPU " << cpu << " (APIC " << Platform::apicId(cpu) << ") "
+		     << (started ? "online" : "did not respond") << endl;
 	}
+	GuardedSection section;
 	if (Platform::cpuCount() > CPU_LIMIT) {
 		kout << "  " << (Platform::cpuCount() - CPU_LIMIT) << " more CPU(s) ignored (limit " << CPU_LIMIT << ')' << endl;
 	}

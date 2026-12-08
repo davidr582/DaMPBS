@@ -7,6 +7,9 @@
 #include "arch/x86/pic.h"
 #include "arch/x86/platform.h"
 #include "drivers/keyboard.h"
+#include "drivers/timer.h"
+#include "kernel/guard.h"
+#include "kernel/racetest.h"
 #include "kernel/console.h"
 #include "kernel/core.h"
 #include "kernel/debug.h"
@@ -20,24 +23,30 @@ extern unsigned ap_boot_index;  // kernel/smp.cc
 
 namespace {
 	// Breakpoints (int3) are reported and execution continues
-	class BreakpointHandler : public InterruptHandler {
+	class BreakpointGate : public Gate {
 	public:
-		void handle(InterruptFrame& frame) override {
-			Core::out() << "int3 at" << endl << reinterpret_cast<void*>(frame.rip) << endl;
+		bool prologue(InterruptFrame& frame) override {
+			dout() << "breakpoint at " << reinterpret_cast<void*>(frame.rip) << " on CPU " << Core::id() << endl;
+			if (Guard::active()) {  // the core's window may only be used at epilogue level
+				Core::out() << "int3 at" << endl << reinterpret_cast<void*>(frame.rip) << endl;
+			}
+			return false;
 		}
-	} breakpoint_handler;
+	} breakpoint_gate;
 
 	// Test IPI: every core reports in its own window
-	class PingHandler : public InterruptHandler {
+	class PingGate : public Gate {
 	public:
-		void handle(InterruptFrame&) override {
-			unsigned& count = counts[Core::id()];
-			Core::out() << "ping #" << ++count << endl;
+		bool prologue(InterruptFrame&) override {
+			++counts[Core::id()];
+			return true;
 		}
+
+		void epilogue() override { Core::out() << "ping #" << counts[Core::id()] << endl; }
 
 	private:
 		unsigned counts[Config::CPU_MAX] = {};
-	} ping_handler;
+	} ping_gate;
 
 	void printMemoryMap(const Multiboot::Info& info) {
 		if (!info.has(Multiboot::Info::HAS_MEMORY_MAP)) {
@@ -52,7 +61,7 @@ namespace {
 			if (region->type == Multiboot::MemoryRegion::AVAILABLE) {
 				usable += region->length;
 			}
-			dout << "  memory " << hex << region->base << " - " << (region->base + region->length) << dec
+			dout() << "  memory " << hex << region->base << " - " << (region->base + region->length) << dec
 			     << (region->type == Multiboot::MemoryRegion::AVAILABLE ? "  usable" : "  reserved") << endl;
 			entry += region->size + sizeof(region->size);
 		}
@@ -72,7 +81,7 @@ namespace {
 		for (unsigned irq = 0; irq < 16; ++irq) {
 			Platform::IsaIrq wiring = Platform::isaIrq(irq);
 			if (wiring.gsi != irq || wiring.active_low || wiring.level_triggered) {
-				dout << "  ISA IRQ " << irq << " -> GSI " << wiring.gsi << (wiring.active_low ? " active-low" : "")
+				dout() << "  ISA IRQ " << irq << " -> GSI " << wiring.gsi << (wiring.active_low ? " active-low" : "")
 				     << (wiring.level_triggered ? " level" : "") << endl;
 			}
 		}
@@ -96,14 +105,17 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 	printMemoryMap(info);
 
 	Interrupts::init();
-	Interrupts::assign(Vector::BREAKPOINT, breakpoint_handler);
-	Interrupts::assign(Vector::PING, ping_handler);
+	Interrupts::assign(Vector::BREAKPOINT, breakpoint_gate);
+	Interrupts::assign(Vector::PING, ping_gate);
+	RaceTest::init();
 
 	detectPlatform();
 	Pic::disable();
 	LApic::setBase(Platform::localApicAddress());
 	LApic::initCurrentCore(0);
 	IOApic::init();
+	timer.init();
+	kout << "LAPIC timer: " << LApic::Timer::ticksPerMillisecond() << " ticks/ms" << endl;
 
 	Console::createCoreWindows(Smp::usableCores());
 	Core::out() << "BSP online" << endl << "APIC ID " << LApic::id() << endl;
@@ -111,12 +123,16 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 
 	kout << "starting application processors..." << endl;
 	unsigned online = Smp::startApplicationProcessors();
-	kout << online << " of " << Platform::cpuCount() << " CPU(s) running" << endl;
 
 	keyboard.init();
+	timer.startCurrentCore();
 	CPU::enableInterrupts();
-	kout << endl << "Type something!  F9: ping other CPUs  F10: page fault" << endl;
-	kout << "F11: breakpoint  F12: who handles the keyboard  Ctrl+Alt+Del: reboot" << endl;
+	{
+		GuardedSection section;
+		kout << online << " of " << Platform::cpuCount() << " CPU(s) running" << endl << endl;
+		kout << "Type something!   F8: race test   F9: ping other CPUs   F10: page fault" << endl;
+		kout << "F11: breakpoint   F12: who handles the keyboard   Ctrl+Alt+Del: reboot" << endl;
+	}
 
 	idleForever();
 }
@@ -132,6 +148,7 @@ extern "C" [[noreturn]] void kernel_ap_main() {
 	Core::out() << "AP online" << endl << "APIC ID " << LApic::id() << endl;
 	Core::markOnline();
 
+	timer.startCurrentCore();
 	CPU::enableInterrupts();
 	idleForever();
 }

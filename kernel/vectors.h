@@ -29,6 +29,7 @@ namespace Vector {
 
 		// inter-processor interrupts
 		PING = 0xF0,
+		RACE_TEST = 0xF1,
 
 		SPURIOUS = 0xFF,
 	};

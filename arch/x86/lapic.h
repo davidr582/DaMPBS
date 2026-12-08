@@ -32,4 +32,17 @@ namespace LApic {
 	void sendIpi(uint8_t apic_id, uint8_t vector);
 	// Ordinary interrupt `vector` to all cores except the executing one
 	void sendIpiToOthers(uint8_t vector);
+	// Ordinary interrupt `vector` to all cores, the executing one included
+	void sendIpiToAll(uint8_t vector);
+	// Non-maskable interrupt (exception vector 2) to all other cores
+	void sendNmiToOthers();
+
+	// Timer of the executing core
+	namespace Timer {
+		// Measure the timer frequency with the PIT (once, on the BSP; it is the same for all cores)
+		void calibrate();
+		// Periodic interrupt with `vector` every `microseconds` on the executing core
+		void startPeriodic(uint8_t vector, uint32_t microseconds);
+		uint32_t ticksPerMillisecond();
+	}  // namespace Timer
 }  // namespace LApic

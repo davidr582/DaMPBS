@@ -74,7 +74,7 @@ namespace {
 
 	void addCpu(uint8_t apic_id) {
 		if (cpu_count == Config::CPU_MAX) {
-			dout << "platform: ignoring CPU with APIC ID " << dec << static_cast<unsigned>(apic_id) << " (CPU_MAX reached)" << endl;
+			dout() << "platform: ignoring CPU with APIC ID " << dec << static_cast<unsigned>(apic_id) << " (CPU_MAX reached)" << endl;
 			return;
 		}
 		apic_ids[cpu_count++] = apic_id;

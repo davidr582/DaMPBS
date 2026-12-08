@@ -8,12 +8,15 @@
 
 #include "kernel/config.h"
 #include "kernel/console.h"
+#include "kernel/debug.h"
 
 struct CoreLocal {
 	CoreLocal* self;   // must stay the first member: read through %gs:0
 	unsigned index;    // 0 .. Core::count()-1, 0 = bootstrap processor
 	uint8_t apic_id;
-	WindowStream out;  // this core's screen window
+	WindowStream out;          // this core's screen window (use at epilogue level only)
+	WindowStream status;       // one-line status display above it (epilogue level only)
+	SerialLogStream debug;     // this core's buffer for dout()
 };
 
 namespace Core {

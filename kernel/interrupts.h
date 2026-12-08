@@ -1,18 +1,33 @@
 #pragma once
-// Dispatching interrupts to their handlers
+// Dispatching interrupts to their handlers (gates)
 
 #include <stdint.h>
 
 #include "arch/x86/interrupt_frame.h"
+#include "kernel/config.h"
 
-// Base class for everything that reacts to an interrupt vector.
-// handle() runs with interrupts disabled on the core that received the interrupt.
-class InterruptHandler {
+// An interrupt handler, split in two halves (prologue/epilogue model):
+//
+//  prologue()  runs immediately on the interrupted core, with interrupts disabled.
+//              Prologues of different cores may run at the same time. Keep it short:
+//              talk to the device, store what is needed, return true if an epilogue
+//              should follow.
+//  epilogue()  runs afterwards on the same core, with interrupts enabled but holding
+//              the global Guard: never two epilogues (or guarded sections) at once,
+//              on all cores together. This is where shared kernel state is touched.
+//
+// Exceptions (vectors 0-31) only use the prologue.
+class Gate {
 public:
-	virtual void handle(InterruptFrame& frame) = 0;
+	virtual bool prologue(InterruptFrame& frame) = 0;
+	virtual void epilogue() {}
 
 protected:
-	~InterruptHandler() = default;
+	~Gate() = default;
+
+private:
+	friend class GateQueue;
+	bool queued[Config::CPU_MAX] = {};   // pending in that core's epilogue queue
 };
 
 namespace Interrupts {
@@ -21,6 +36,6 @@ namespace Interrupts {
 	// Load the already built IDT on an additional core
 	void initCurrentCore();
 
-	// Attach a handler to a vector (exceptions included); replaces any previous one
-	void assign(uint8_t vector, InterruptHandler& handler);
+	// Attach a gate to a vector (exceptions included); replaces any previous one
+	void assign(uint8_t vector, Gate& gate);
 }  // namespace Interrupts

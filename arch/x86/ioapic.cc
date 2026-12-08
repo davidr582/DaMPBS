@@ -2,6 +2,7 @@
 #include "arch/x86/mmio.h"
 #include "arch/x86/platform.h"
 #include "kernel/debug.h"
+#include "kernel/sync/irqlock.h"
 
 namespace {
 	// Indirect register access: write the register number to SELECT, then use WINDOW
@@ -20,6 +21,8 @@ namespace {
 	// high half
 	constexpr unsigned DESTINATION_SHIFT = 24;
 
+	// SELECT/WINDOW access takes two steps: cores must not interleave them
+	IrqSpinlock lock;
 	uintptr_t base = 0;
 	unsigned input_count = 0;
 
@@ -55,6 +58,7 @@ void IOApic::init() {
 }
 
 void IOApic::routeIsa(unsigned isa_irq, uint8_t vector, uint8_t destination) {
+	LockGuard<IrqSpinlock> hold(lock);
 	Platform::IsaIrq wiring = Platform::isaIrq(isa_irq);
 	unsigned input = inputOf(isa_irq);
 
@@ -71,15 +75,18 @@ void IOApic::routeIsa(unsigned isa_irq, uint8_t vector, uint8_t destination) {
 }
 
 void IOApic::allowIsa(unsigned isa_irq) {
+	LockGuard<IrqSpinlock> hold(lock);
 	unsigned input = inputOf(isa_irq);
 	write(lowRegister(input), read(lowRegister(input)) & ~MASKED);
 }
 
 void IOApic::forbidIsa(unsigned isa_irq) {
+	LockGuard<IrqSpinlock> hold(lock);
 	unsigned input = inputOf(isa_irq);
 	write(lowRegister(input), read(lowRegister(input)) | MASKED);
 }
 
 void IOApic::setIsaDestination(unsigned isa_irq, uint8_t destination) {
+	LockGuard<IrqSpinlock> hold(lock);
 	write(highRegister(inputOf(isa_irq)), static_cast<uint32_t>(destination) << DESTINATION_SHIFT);
 }

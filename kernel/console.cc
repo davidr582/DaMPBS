@@ -11,7 +11,8 @@ namespace {
 }  // namespace
 
 void Console::createCoreWindows(unsigned cpu_count) {
-	const unsigned top = MAIN_ROWS + 1;
+	const unsigned status_row = MAIN_ROWS + 1;
+	const unsigned top = status_row + 1;
 	const unsigned height = Cga::ROWS - top;
 	const unsigned width = Cga::COLUMNS / cpu_count;
 
@@ -33,5 +34,9 @@ void Console::createCoreWindows(unsigned cpu_count) {
 		CgaWindow& window = Core::local(cpu).out.window;
 		window = CgaWindow(left, top, inner_width, height, color);
 		window.clear();
+
+		CgaWindow& status = Core::local(cpu).status.window;
+		status = CgaWindow(left, status_row, inner_width, 1, Cga::attribute(Cga::DARK_GREY));
+		status.clear();
 	}
 }

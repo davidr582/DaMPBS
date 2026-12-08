@@ -2,6 +2,7 @@
 #include "arch/x86/cpu.h"
 #include "arch/x86/mmio.h"
 #include "arch/x86/msr.h"
+#include "arch/x86/pit.h"
 #include "kernel/debug.h"
 #include "kernel/vectors.h"
 
@@ -20,12 +21,23 @@ namespace {
 		ERROR_STATUS = 0x280,
 		COMMAND_LOW = 0x300,    // writing this register sends the IPI
 		COMMAND_HIGH = 0x310,   // destination in bits 24-31
+		LVT_TIMER = 0x320,
+		TIMER_INITIAL_COUNT = 0x380,
+		TIMER_CURRENT_COUNT = 0x390,
+		TIMER_DIVIDE = 0x3E0,
 	};
+
+	constexpr uint32_t LVT_TIMER_PERIODIC = 1 << 17;
+	constexpr uint32_t TIMER_DIVIDE_BY_16 = 0b0011;
+	constexpr uint32_t CALIBRATION_US = 10000;
+	uint32_t ticks_per_ms = 0;
 
 	// Interrupt command register (low half)
 	constexpr uint32_t ICR_DELIVERY_FIXED = 0b000 << 8;
 	constexpr uint32_t ICR_DELIVERY_INIT = 0b101 << 8;
 	constexpr uint32_t ICR_DELIVERY_STARTUP = 0b110 << 8;
+	constexpr uint32_t ICR_DELIVERY_NMI = 0b100 << 8;
+	constexpr uint32_t ICR_ALL_INCLUDING_SELF = 0b10 << 18;
 	constexpr uint32_t ICR_PENDING = 1 << 12;
 	constexpr uint32_t ICR_ASSERT = 1 << 14;
 	constexpr uint32_t ICR_LEVEL_TRIGGERED = 1 << 15;
@@ -107,4 +119,34 @@ void LApic::sendIpi(uint8_t apic_id, uint8_t vector) {
 
 void LApic::sendIpiToOthers(uint8_t vector) {
 	sendCommand(0, ICR_DELIVERY_FIXED | ICR_ASSERT | ICR_ALL_EXCLUDING_SELF | vector);
+}
+
+void LApic::sendIpiToAll(uint8_t vector) {
+	sendCommand(0, ICR_DELIVERY_FIXED | ICR_ASSERT | ICR_ALL_INCLUDING_SELF | vector);
+}
+
+void LApic::sendNmiToOthers() {
+	sendCommand(0, ICR_DELIVERY_NMI | ICR_ASSERT | ICR_ALL_EXCLUDING_SELF);
+}
+
+void LApic::Timer::calibrate() {
+	// count down from the maximum for a known time, see how far the counter got
+	write(TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
+	write(LVT_TIMER, LVT_MASKED);
+	write(TIMER_INITIAL_COUNT, 0xFFFFFFFF);
+	Pit::delayMicroseconds(CALIBRATION_US);
+	uint32_t elapsed = 0xFFFFFFFF - read(TIMER_CURRENT_COUNT);
+	write(TIMER_INITIAL_COUNT, 0);
+	ticks_per_ms = elapsed / (CALIBRATION_US / 1000);
+	kassert(ticks_per_ms > 0);
+}
+
+uint32_t LApic::Timer::ticksPerMillisecond() { return ticks_per_ms; }
+
+void LApic::Timer::startPeriodic(uint8_t vector, uint32_t microseconds) {
+	uint64_t ticks = static_cast<uint64_t>(ticks_per_ms) * microseconds / 1000;
+	kassert(ticks > 0 && ticks <= 0xFFFFFFFF);
+	write(TIMER_DIVIDE, TIMER_DIVIDE_BY_16);
+	write(LVT_TIMER, LVT_TIMER_PERIODIC | vector);
+	write(TIMER_INITIAL_COUNT, static_cast<uint32_t>(ticks));
 }

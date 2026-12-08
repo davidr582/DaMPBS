@@ -24,10 +24,23 @@ make CPUS=8 run # number of emulated cores (default 4)
 | `kernel/` | kernel core: entry, SMP startup, per-core data, interrupt dispatch, console, C++ runtime |
 | `lib/`    | freestanding helpers: strings, output streams |
 
+## Interrupt handling (prologue/epilogue model)
+
+Every interrupt handler is a `Gate` with two halves:
+
+- **prologue** – runs at once with interrupts disabled; prologues of different cores run in parallel.
+- **epilogue** – runs afterwards with interrupts enabled, but under the `Guard` (a big kernel lock,
+  implemented as a ticket lock): only one core at a time executes epilogues or guarded sections.
+  If the core is already at epilogue level, the epilogue is queued in that core's queue.
+
+Rules for output: `kout` (shared console) and a core's own window only at epilogue level
+(`GuardedSection` in normal code); `dout()` (serial, per-core buffer) everywhere.
+
 ## Test keys
 
 | Key | Effect |
 |-----|--------|
+| F8  | race test: all cores increment shared counters (unprotected / atomic / spin lock / ticket lock) |
 | F9  | send a test IPI to all other cores (each reports in its window) |
 | F10 | fatal page fault (register dump + panic) |
 | F11 | breakpoint exception, execution continues |
@@ -39,6 +52,6 @@ make CPUS=8 run # number of emulated cores (default 4)
 1. ~~Boot into 64-bit long mode, output on CGA + serial~~
 2. ~~Interrupts: IDT, exceptions, LAPIC + IOAPIC (via ACPI MADT), keyboard~~
 3. ~~Start application processors (INIT-SIPI-SIPI), per-core data~~ (up to 8 cores)
-4. Spinlocks/ticket locks, prologue/epilogue model with big kernel lock, LAPIC timer
+4. ~~Spinlocks/ticket locks, prologue/epilogue model with big kernel lock, LAPIC timer~~
 5. Threads: context switch, scheduler with global ready list, idle via IPI
 6. Semaphores, sleeping, waiting rooms

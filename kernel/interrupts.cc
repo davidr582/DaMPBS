@@ -2,10 +2,11 @@
 #include "arch/x86/idt.h"
 #include "arch/x86/lapic.h"
 #include "kernel/debug.h"
+#include "kernel/guard.h"
 #include "kernel/vectors.h"
 
 namespace {
-	InterruptHandler* handlers[256] = {};
+	Gate* gates[256] = {};
 
 	const char* const EXCEPTION_NAMES[Vector::EXCEPTION_COUNT] = {
 	    "divide error", "debug", "non-maskable interrupt", "breakpoint",
@@ -35,14 +36,15 @@ namespace {
 		out << dec;
 	}
 
-	// Without a registered handler, every exception is fatal
+	// Without a registered gate, every exception is fatal
 	[[noreturn]] void unhandledException(const InterruptFrame& frame) {
 		const char* name = EXCEPTION_NAMES[frame.vector];
-		kout << endl << "EXCEPTION " << dec << frame.vector << ": " << name << " on APIC " << LApic::id() << endl;
+		Debug::haltOtherCores();
+		kerr << endl << "EXCEPTION " << dec << frame.vector << ": " << name << " on APIC " << LApic::id() << endl;
 		if (frame.vector == Vector::PAGE_FAULT) {
-			kout << "  faulting address: " << reinterpret_cast<void*>(readCr2()) << endl;
+			kerr << "  faulting address: " << reinterpret_cast<void*>(readCr2()) << endl;
 		}
-		dumpFrame(kout, frame);
+		dumpFrame(kerr, frame);
 		panic(name);
 	}
 }  // namespace
@@ -54,29 +56,37 @@ void Interrupts::init() {
 
 void Interrupts::initCurrentCore() { Idt::load(); }
 
-void Interrupts::assign(uint8_t vector, InterruptHandler& handler) { handlers[vector] = &handler; }
+void Interrupts::assign(uint8_t vector, Gate& gate) { gates[vector] = &gate; }
 
-// Called from arch/x86/interrupt_entry.asm for every interrupt
+// Called from arch/x86/interrupt_entry.asm for every interrupt (interrupts disabled)
 extern "C" void interrupt_dispatch(InterruptFrame* frame) {
 	auto vector = static_cast<uint8_t>(frame->vector);
-	InterruptHandler* handler = handlers[vector];
+	Gate* gate = gates[vector];
 
 	if (vector < Vector::EXCEPTION_COUNT) {
-		if (handler == nullptr) {
+		if (gate == nullptr) {
 			unhandledException(*frame);
 		}
-		handler->handle(*frame);
-		return;  // exceptions are not acknowledged at the APIC
+		gate->prologue(*frame);
+		return;  // exceptions are not acknowledged at the APIC and have no epilogue
 	}
 
 	if (vector == Vector::SPURIOUS || (vector >= Vector::PIC_FIRST && vector <= Vector::PIC_LAST)) {
 		return;  // spurious: must not be acknowledged
 	}
 
-	if (handler != nullptr) {
-		handler->handle(*frame);
+	bool wants_epilogue = false;
+	if (gate != nullptr) {
+		wants_epilogue = gate->prologue(*frame);
 	} else {
-		dout << "unexpected interrupt " << dec << vector << " on APIC " << LApic::id() << endl;
+		dout() << "unexpected interrupt " << dec << vector << " on APIC " << LApic::id() << endl;
 	}
+
+	// Acknowledge before the epilogue: it runs with interrupts enabled and the LAPIC
+	// would otherwise hold back all interrupts of the same or lower priority meanwhile.
 	LApic::endOfInterrupt();
+
+	if (wants_epilogue) {
+		Guard::relay(*gate);
+	}
 }
