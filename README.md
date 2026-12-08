@@ -1,6 +1,6 @@
 # DaMPBS
 
-A small multiprocessor (SMP) operating system for x86_64, written in C++.
+A small multiprocessor operating system for x86_64, written in C++.
 
 ## Build & run (WSL / Linux)
 
