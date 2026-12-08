@@ -1,4 +1,5 @@
 #include "arch/x86/idt.h"
+#include "arch/x86/gdt.h"
 #include "arch/x86/gdt_selectors.h"
 
 #include <stdint.h>
@@ -19,6 +20,7 @@ namespace {
 
 	constexpr uint8_t GATE_PRESENT = 1 << 7;
 	constexpr uint8_t GATE_TYPE_INTERRUPT = 0xE;  // clears IF on entry
+	constexpr unsigned DOUBLE_FAULT = 8;
 
 	struct Pointer {
 		uint16_t limit;
@@ -34,7 +36,8 @@ void Idt::init() {
 		table[vector] = Gate{
 		    .offset_low = static_cast<uint16_t>(target),
 		    .selector = Selector::KERNEL_CODE,
-		    .ist = 0,
+		    // a double fault often means "stack full": it gets a stack of its own (see Gdt)
+		    .ist = static_cast<uint8_t>(vector == DOUBLE_FAULT ? Gdt::DOUBLE_FAULT_IST : 0),
 		    .attributes = GATE_PRESENT | GATE_TYPE_INTERRUPT,
 		    .offset_mid = static_cast<uint16_t>(target >> 16),
 		    .offset_high = static_cast<uint32_t>(target >> 32),

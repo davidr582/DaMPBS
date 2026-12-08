@@ -20,6 +20,7 @@ struct CoreLocal {
 	WindowStream status;       // one-line status display above it (epilogue level only)
 	SerialLogStream debug;     // this core's buffer for dout()
 	Thread* current = nullptr; // thread running on this core (set by the scheduler)
+	Thread* finished = nullptr; // exited thread to delete right after the switch away from it
 };
 
 namespace Core {

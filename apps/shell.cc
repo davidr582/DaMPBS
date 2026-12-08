@@ -1,5 +1,6 @@
 #include "apps/shell.h"
 #include "apps/demo.h"
+#include "apps/memtest.h"
 #include "arch/x86/lapic.h"
 #include "drivers/keyboard.h"
 #include "kernel/core.h"
@@ -24,6 +25,15 @@ namespace {
 	private:
 		void handle(const Key& key) {
 			switch (key.special) {
+				case Key::F1:
+					MemTest::startStress();
+					return;
+				case Key::F2:
+					MemTest::showStats();
+					return;
+				case Key::F3:
+					MemTest::startStackOverflow();
+					return;
 				case Key::F5:
 					Demo::toggle(5);   // thread F, blocked on a semaphore
 					return;
@@ -41,9 +51,14 @@ namespace {
 					LApic::sendIpiToOthers(Vector::PING);
 					return;
 				case Key::F10:
-					// beyond the identity mapped 4 GiB: fatal page fault
-					*reinterpret_cast<volatile uint64_t*>(0x123400000000) = 42;
+				{
+					// page 0 is not mapped: fatal page fault. (The address goes through a
+					// volatile variable, else the compiler would see the null pointer and
+					// replace the access by a trap instruction.)
+					volatile uintptr_t address = 8;
+					*reinterpret_cast<volatile uint64_t*>(address) = 42;
 					return;
+				}
 				case Key::F11:
 					asm volatile("int3");  // exercise the exception path
 					return;

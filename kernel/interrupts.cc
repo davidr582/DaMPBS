@@ -1,8 +1,12 @@
 #include "kernel/interrupts.h"
 #include "arch/x86/idt.h"
 #include "arch/x86/lapic.h"
+#include "kernel/core.h"
 #include "kernel/debug.h"
 #include "kernel/guard.h"
+#include "kernel/memory/paging.h"
+#include "kernel/memory/stacks.h"
+#include "kernel/thread/thread.h"
 #include "kernel/vectors.h"
 
 namespace {
@@ -40,9 +44,22 @@ namespace {
 	[[noreturn]] void unhandledException(const InterruptFrame& frame) {
 		const char* name = EXCEPTION_NAMES[frame.vector];
 		Debug::haltOtherCores();
-		kerr << endl << "EXCEPTION " << dec << frame.vector << ": " << name << " on APIC " << LApic::id() << endl;
-		if (frame.vector == Vector::PAGE_FAULT) {
-			kerr << "  faulting address: " << reinterpret_cast<void*>(readCr2()) << endl;
+		kerr << endl << "EXCEPTION " << dec << frame.vector << ": " << name << " on CPU " << Core::id() << endl;
+		const Thread* thread = Core::local().current;
+		if (thread != nullptr) {
+			kerr << "  thread: " << thread->name() << endl;
+		}
+
+		// A full stack shows up as a page fault in its guard pages – or, if not even the
+		// exception frame fit any more, as a double fault (CR2 still names the address).
+		if (frame.vector == Vector::PAGE_FAULT || frame.vector == Vector::DOUBLE_FAULT) {
+			uintptr_t address = readCr2();
+			kerr << "  faulting address: " << reinterpret_cast<void*>(address) << endl;
+			if (KernelStacks::isGuardPage(address)) {
+				name = "stack overflow";
+			} else if (frame.vector == Vector::PAGE_FAULT && address < Paging::PAGE_SIZE) {
+				name = "null pointer access";
+			}
 		}
 		dumpFrame(kerr, frame);
 		panic(name);

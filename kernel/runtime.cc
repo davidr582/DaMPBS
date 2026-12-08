@@ -12,6 +12,9 @@ extern "C" {
 
 	// Called if a pure virtual method is invoked (e.g. from a base class constructor)
 	void __cxa_pure_virtual() { panic("pure virtual function called"); }
+
+	// Registers destructors of global objects. The kernel never exits, so they never run.
+	int atexit(void (*)()) { return 0; }
 }
 
 void Runtime::callGlobalConstructors() {
@@ -19,7 +22,3 @@ void Runtime::callGlobalConstructors() {
 		(*ctor)();
 	}
 }
-
-// There is no heap yet: virtual destructors still need operator delete to exist
-void operator delete(void*) noexcept { panic("operator delete without heap"); }
-void operator delete(void*, size_t) noexcept { panic("operator delete without heap"); }

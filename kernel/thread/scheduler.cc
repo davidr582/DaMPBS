@@ -81,6 +81,9 @@ void Scheduler::init() {
 void Scheduler::ready(Thread& thread) {
 	kassert(Guard::active());
 	kassert(thread.thread_state != Thread::State::READY && thread.thread_state != Thread::State::EXITED);
+	if (thread.thread_state == Thread::State::NEW) {
+		thread.prepareStack();
+	}
 	thread.thread_state = Thread::State::READY;
 	ready_list.enqueue(thread);
 	updateReadyCount();
@@ -91,6 +94,22 @@ void Scheduler::ready(Thread& thread) {
 		if (cpu != Core::id()) {
 			LApic::sendIpi(Core::local(cpu).apic_id, Vector::WAKEUP);
 		}
+	}
+}
+
+void Scheduler::spawn(Thread* thread) {
+	kassert(thread != nullptr && thread->thread_state == Thread::State::NEW);
+	thread->detached = true;
+	ready(*thread);
+}
+
+void Scheduler::finishSwitch() {
+	kassert(Guard::active());
+	CoreLocal& core = Core::local();
+	Thread* finished = core.finished;
+	if (finished != nullptr) {
+		core.finished = nullptr;
+		delete finished;   // frees the stack we just left
 	}
 }
 
@@ -113,9 +132,13 @@ void Scheduler::switchTo(Thread& next) {
 	next.thread_state = Thread::State::RUNNING;
 	next.running_on = cpu;
 	Core::local().current = &next;
+	if (current.thread_state == Thread::State::EXITED && current.detached) {
+		Core::local().finished = &current;   // `next` deletes it once we are off its stack
+	}
 
 	context_switch(&current.saved_rsp, next.saved_rsp);
 	// back again (the guard is still held) – possibly on another core
+	finishSwitch();
 }
 
 // The current thread cannot continue: run the next ready thread or this core's idle thread
@@ -179,6 +202,7 @@ void Scheduler::exit() {
 
 void Scheduler::kill(Thread& thread) {
 	kassert(Guard::active());
+	Thread::State before = thread.thread_state;
 	switch (thread.thread_state) {
 		case Thread::State::READY:
 			ready_list.remove(thread);
@@ -204,11 +228,16 @@ void Scheduler::kill(Thread& thread) {
 		case Thread::State::EXITED:
 			break;
 	}
+	// not running: a spawned thread can go right away
+	if (thread.detached && before != Thread::State::RUNNING && before != Thread::State::EXITED) {
+		delete &thread;
+	}
 }
 
 void Scheduler::startCurrentCore() {
 	unsigned cpu = Core::id();
 	Thread& idle = idle_threads[cpu];
+	idle.prepareStack();
 	idle.running_on = cpu;
 	idle.thread_state = Thread::State::RUNNING;
 	Core::local().current = &idle;

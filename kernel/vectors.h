@@ -32,6 +32,7 @@ namespace Vector {
 		RACE_TEST = 0xF1,
 		WAKEUP = 0xF2,
 		KILL = 0xF3,
+		TLB_SHOOTDOWN = 0xF4,
 
 		SPURIOUS = 0xFF,
 	};

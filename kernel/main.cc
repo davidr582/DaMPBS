@@ -2,6 +2,7 @@
 
 #include "arch/x86/acpi.h"
 #include "arch/x86/cpu.h"
+#include "arch/x86/gdt.h"
 #include "arch/x86/ioapic.h"
 #include "arch/x86/lapic.h"
 #include "arch/x86/pic.h"
@@ -17,6 +18,8 @@
 #include "kernel/core.h"
 #include "kernel/debug.h"
 #include "kernel/interrupts.h"
+#include "kernel/memory/frames.h"
+#include "kernel/memory/paging.h"
 #include "kernel/multiboot.h"
 #include "kernel/runtime.h"
 #include "kernel/smp.h"
@@ -96,18 +99,25 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 	Runtime::callGlobalConstructors();
 	Debug::init();
 	Core::initCurrent(0, LApic::id());
+	Gdt::init();
+	Gdt::loadCurrentCore(0);
 
 	const auto& info = *reinterpret_cast<const Multiboot::Info*>(static_cast<uintptr_t>(multiboot_info_address));
 	kout << "DaMPBS booting (64-bit long mode, loader: " << info.loaderName() << ')' << endl;
 	printMemoryMap(info);
 
 	Interrupts::init();
+	Frames::init(info);
+	Paging::init();   // from here on: new/delete and thread stacks
+	kout << "memory: " << Frames::freeCount() * Frames::SIZE / (1024 * 1024) << " MiB free for the kernel" << endl;
+
 	Interrupts::assign(Vector::BREAKPOINT, breakpoint_gate);
 	Interrupts::assign(Vector::PING, ping_gate);
 	RaceTest::init();
 	Scheduler::init();
 
-	detectPlatform();
+	detectPlatform();          // reads the BIOS data area in page 0 ...
+	Paging::protectNullPage(); // ... which is unmapped afterwards
 	Pic::disable();
 	LApic::setBase(Platform::localApicAddress());
 	LApic::initCurrentCore(0);
@@ -128,8 +138,8 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 	{
 		GuardedSection section;
 		kout << online << " of " << Platform::cpuCount() << " CPU(s) running" << endl;
-		kout << "F5/F6/F7: kill/restart thread F/E/A  F8: race test  F9: ping  F10: page fault" << endl;
-		kout << "F11: breakpoint  F12: shell core  Ctrl+Alt+Del: reboot  Type something!" << endl;
+		kout << "F1: memory stress  F2: memory info  F3: stack overflow  F5/F6/F7: kill thread F/E/A" << endl;
+		kout << "F8: race  F9: ping  F10: null pointer  F11: int3  F12: shell core  Ctrl+Alt+Del" << endl;
 	}
 
 	Demo::start();
@@ -142,6 +152,7 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 extern "C" [[noreturn]] void kernel_ap_main() {
 	unsigned cpu = ap_boot_index;
 	Core::initCurrent(cpu, LApic::id());
+	Gdt::loadCurrentCore(cpu);
 	Interrupts::initCurrentCore();
 	LApic::initCurrentCore(cpu);
 

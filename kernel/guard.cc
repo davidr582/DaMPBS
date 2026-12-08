@@ -114,8 +114,11 @@ void Guard::relay(Gate& gate) {
 	}
 
 	state.active = true;
+	// Wait for the lock with interrupts enabled (like enter()): the core holding the guard
+	// may itself be waiting for this core to answer an IPI (TLB shootdown). Interrupts
+	// arriving meanwhile find `active` set and only queue their epilogues.
+	CPU::enableInterrupts();
 	big_kernel_lock.lock();
-	CPU::enableInterrupts();   // epilogues are interruptible
-	gate.epilogue();           // may switch threads: we might be on another core afterwards
+	gate.epilogue();          // may switch threads: we might be on another core afterwards
 	release();                 // returns with interrupts disabled, as the dispatcher expects
 }

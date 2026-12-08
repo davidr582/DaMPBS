@@ -18,8 +18,13 @@ public:
 	// Call at level 0 (not holding the guard); never returns.
 	[[noreturn]] static void startCurrentCore();
 
-	// Append a thread to the ready list (wakes an idle core if there is one)
+	// Append a thread to the ready list (wakes an idle core if there is one).
+	// A NEW thread gets its stack here.
 	static void ready(Thread& thread);
+
+	// Like ready(), for a thread created with new: the scheduler owns it from now on and
+	// deletes it (with its stack) as soon as it has exited or was killed
+	static void spawn(Thread* thread);
 
 	// Give up the core: the current thread goes to the end of the ready list
 	static void resume();
@@ -44,6 +49,11 @@ public:
 
 	// Number of threads waiting in the ready list (may be read without the guard)
 	static unsigned readyCount();
+
+	// Internal: first thing a thread does after a context switch to it. Deletes the
+	// thread it replaced if that one was spawned and has exited (it could not delete
+	// itself: it was still running on its own stack).
+	static void finishSwitch();
 
 private:
 	static void switchTo(Thread& next);
