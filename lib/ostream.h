@@ -19,6 +19,11 @@ public:
 	OutStream& operator<<(char c);
 	OutStream& operator<<(const char* str);
 	OutStream& operator<<(bool value);
+	// uint8_t/int8_t are printed as numbers, only `char` as character
+	OutStream& operator<<(signed char value) { return printSigned(value); }
+	OutStream& operator<<(unsigned char value) { return printUnsigned(value); }
+	OutStream& operator<<(short value) { return printSigned(value); }
+	OutStream& operator<<(unsigned short value) { return printUnsigned(value); }
 	OutStream& operator<<(int value) { return printSigned(value); }
 	OutStream& operator<<(long value) { return printSigned(value); }
 	OutStream& operator<<(long long value) { return printSigned(value); }
