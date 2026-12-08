@@ -27,6 +27,9 @@ namespace Vector {
 		PIC_FIRST = 0xE0,
 		PIC_LAST = 0xEF,
 
+		// inter-processor interrupts
+		PING = 0xF0,
+
 		SPURIOUS = 0xFF,
 	};
 }  // namespace Vector

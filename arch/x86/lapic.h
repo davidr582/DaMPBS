@@ -23,4 +23,13 @@ namespace LApic {
 
 	// Logical destination of the executing core (bit mask)
 	uint8_t logicalId();
+
+	// Inter-processor interrupts (all wait until the previous IPI has been accepted)
+	void sendInit(uint8_t apic_id);
+	// Let a core that received INIT start in real mode at physical address `page` * 4 KiB
+	void sendStartup(uint8_t apic_id, uint8_t page);
+	// Ordinary interrupt `vector` to one core
+	void sendIpi(uint8_t apic_id, uint8_t vector);
+	// Ordinary interrupt `vector` to all cores except the executing one
+	void sendIpiToOthers(uint8_t vector);
 }  // namespace LApic

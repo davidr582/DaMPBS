@@ -59,7 +59,7 @@ void CgaWindow::setCursor(unsigned column, unsigned row) {
 
 void CgaWindow::updateCursor() {
 	if (hardware_cursor) {
-		Cga::setHardwareCursor(left + column, top + row);
+		Cga::setHardwareCursor(left + (column < width ? column : width - 1), top + row);
 	}
 }
 
@@ -98,10 +98,13 @@ void CgaWindow::write(char c) {
 			} while (column % 4 != 0);
 			return;
 		default:
-			Cga::put(left + column, top + row, c, attr);
-			if (++column >= width) {
+			// wrap only when the next character arrives, so that a line filling the
+			// whole width followed by '\n' does not produce an empty line
+			if (column >= width) {
 				newline();
 			}
+			Cga::put(left + column, top + row, c, attr);
+			++column;
 	}
 	updateCursor();
 }

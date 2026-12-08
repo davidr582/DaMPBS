@@ -29,7 +29,10 @@ GDT_KERNEL_DATA equ 0x10
 [global boot_page_pml4]
 [global boot_gdt_pointer]
 [global cpu_stacks]
+[global ap_entry32]
+[global ap_boot_stack]
 [extern kernel_bsp_main]
+[extern kernel_ap_main]
 [extern bss_begin]
 [extern bss_end]
 
@@ -63,6 +66,14 @@ boot_entry:
 
 	call require_long_mode
 	call build_page_tables
+	mov ebx, long_mode_bsp
+	jmp enter_long_mode
+
+; Application processors arrive here from the real mode trampoline (boot/ap_trampoline.asm),
+; already in 32-bit protected mode with flat segments. Page tables exist already.
+ap_entry32:
+	mov esp, [ap_boot_stack]        ; enter_long_mode needs a stack (the stacks lie below 4 GiB)
+	mov ebx, long_mode_ap
 	jmp enter_long_mode
 
 ; Halt with a message if the CPU cannot run 64-bit code
@@ -110,6 +121,7 @@ build_page_tables:
 	jne .next_pd_entry
 	ret
 
+; Switch the executing core to long mode and continue at the 64-bit code address in ebx
 enter_long_mode:
 	mov eax, cr4
 	or eax, CR4_PAE
@@ -128,7 +140,10 @@ enter_long_mode:
 	mov cr0, eax
 
 	lgdt [boot_gdt_pointer]
-	jmp GDT_KERNEL_CODE:long_mode_bsp
+	; far return = far jump to the address in ebx with the 64-bit code segment
+	push dword GDT_KERNEL_CODE
+	push ebx
+	retf
 
 fail_no_multiboot:
 	mov esi, msg_no_multiboot
@@ -151,7 +166,7 @@ fail:
 	jmp .stop
 
 [bits 64]
-long_mode_bsp:
+load_data_segments:
 	mov ax, GDT_KERNEL_DATA
 	mov ds, ax
 	mov es, ax
@@ -159,15 +174,26 @@ long_mode_bsp:
 	xor ax, ax
 	mov fs, ax
 	mov gs, ax
+	ret
 
+long_mode_bsp:
 	mov rsp, cpu_stacks + STACK_SIZE
+	call load_data_segments
 	xor rbp, rbp
 	mov edi, [boot_multiboot_info]   ; first argument (zero extended)
 	call kernel_bsp_main
-.halt:
+	jmp halt_forever
+
+long_mode_ap:
+	mov rsp, [ap_boot_stack]         ; prepared by the BSP before sending the startup IPI
+	call load_data_segments
+	xor rbp, rbp
+	call kernel_ap_main
+
+halt_forever:
 	cli
 	hlt
-	jmp .halt
+	jmp halt_forever
 
 ; ---------------------------------------------------------------------------
 section .rodata
@@ -188,6 +214,8 @@ msg_no_long_mode: db "DaMPBS: CPU does not support 64-bit long mode", 0
 ; ---------------------------------------------------------------------------
 section .data
 boot_multiboot_info: dd 0
+align 8
+ap_boot_stack: dq 0                 ; initial stack pointer for the next AP to start
 
 section .bss
 align 4096

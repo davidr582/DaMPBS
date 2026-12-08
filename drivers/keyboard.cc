@@ -2,6 +2,7 @@
 #include "arch/x86/ioapic.h"
 #include "arch/x86/lapic.h"
 #include "arch/x86/ps2.h"
+#include "kernel/core.h"
 #include "kernel/debug.h"
 #include "kernel/vectors.h"
 
@@ -40,6 +41,11 @@ void Keyboard::onKey(const Key& key) {
 		kout << endl << "rebooting..." << endl;
 		Ps2::reboot();
 	}
+	if (key.special == Key::F9) {
+		Core::out() << "ping others" << endl;
+		LApic::sendIpiToOthers(Vector::PING);
+		return;
+	}
 	if (key.special == Key::F10) {
 		// beyond the identity mapped 4 GiB: fatal page fault
 		*reinterpret_cast<volatile uint64_t*>(0x123400000000) = 42;
@@ -49,7 +55,7 @@ void Keyboard::onKey(const Key& key) {
 		return;
 	}
 	if (key.special == Key::F12) {
-		kout << endl << "[keyboard interrupt handled by APIC " << LApic::id() << ']' << endl;
+		Core::out() << "keyboard IRQ" << endl;
 		return;
 	}
 	if (key.printable()) {

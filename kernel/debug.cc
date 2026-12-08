@@ -2,11 +2,12 @@
 #include "arch/x86/cga.h"
 #include "arch/x86/cpu.h"
 #include "arch/x86/serial.h"
+#include "kernel/console.h"
 #include "lib/string.h"
 
 namespace {
 	SerialPort serial(SerialPort::COM1);
-	CgaWindow console_window(0, 0, Cga::COLUMNS, Cga::ROWS, Cga::attribute(Cga::LIGHT_GREY), true);
+	CgaWindow console_window(0, 0, Cga::COLUMNS, Console::MAIN_ROWS, Cga::attribute(Cga::LIGHT_GREY), true);
 
 	class SerialStream : public OutStream {
 	protected:

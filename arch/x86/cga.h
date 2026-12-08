@@ -24,6 +24,7 @@ namespace Cga {
 // A rectangular area of the screen with its own cursor and scrolling
 class CgaWindow {
 public:
+	CgaWindow() : CgaWindow(0, 0, 1, 1) {}
 	CgaWindow(unsigned x, unsigned y, unsigned width, unsigned height,
 	          uint8_t attr = Cga::attribute(Cga::LIGHT_GREY), bool hardware_cursor = false);
 
