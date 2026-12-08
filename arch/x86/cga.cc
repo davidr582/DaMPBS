@@ -15,7 +15,23 @@ namespace {
 	constexpr uint8_t CRTC_CURSOR_HIGH = 0x0E;
 	constexpr uint8_t CRTC_CURSOR_LOW = 0x0F;
 
-	volatile Cell& cell(unsigned x, unsigned y) { return VIDEO_MEMORY[y * Cga::COLUMNS + x]; }
+	constexpr uint8_t CURSOR_DISABLED = 0x20;
+	constexpr uint8_t CURSOR_FIRST_LINE = 14;   // underline cursor in the 16-line character cell
+
+	// Hidden copy of the screen while it is captured
+	Cell shadow[Cga::ROWS * Cga::COLUMNS];
+	// Where put() and the windows write: the display, or the shadow while captured
+	volatile Cell* surface = VIDEO_MEMORY;
+	uint16_t cursor_offset = 0;   // last hardware cursor position requested
+
+	volatile Cell& cell(unsigned x, unsigned y) { return surface[y * Cga::COLUMNS + x]; }
+
+	void moveCursor(uint16_t offset) {
+		IO::out8(CRTC_INDEX, CRTC_CURSOR_LOW);
+		IO::out8(CRTC_DATA, offset & 0xFF);
+		IO::out8(CRTC_INDEX, CRTC_CURSOR_HIGH);
+		IO::out8(CRTC_DATA, offset >> 8);
+	}
 }  // namespace
 
 void Cga::put(unsigned x, unsigned y, char c, uint8_t attr) {
@@ -26,18 +42,57 @@ void Cga::put(unsigned x, unsigned y, char c, uint8_t attr) {
 	}
 }
 
+void Cga::putVisible(unsigned x, unsigned y, char c, uint8_t attr) {
+	if (x < COLUMNS && y < ROWS) {
+		volatile Cell& target = VIDEO_MEMORY[y * COLUMNS + x];
+		target.character = c;
+		target.attr = attr;
+	}
+}
+
 void Cga::setHardwareCursor(unsigned x, unsigned y) {
-	uint16_t offset = static_cast<uint16_t>(y * COLUMNS + x);
-	IO::out8(CRTC_INDEX, CRTC_CURSOR_LOW);
-	IO::out8(CRTC_DATA, offset & 0xFF);
-	IO::out8(CRTC_INDEX, CRTC_CURSOR_HIGH);
-	IO::out8(CRTC_DATA, offset >> 8);
+	cursor_offset = static_cast<uint16_t>(y * COLUMNS + x);
+	if (!captured()) {
+		moveCursor(cursor_offset);
+	}
 }
 
 void Cga::hideHardwareCursor() {
 	IO::out8(CRTC_INDEX, CRTC_CURSOR_START);
-	IO::out8(CRTC_DATA, 0x20);
+	IO::out8(CRTC_DATA, CURSOR_DISABLED);
 }
+
+void Cga::showHardwareCursor() {
+	IO::out8(CRTC_INDEX, CRTC_CURSOR_START);
+	IO::out8(CRTC_DATA, CURSOR_FIRST_LINE);
+}
+
+void Cga::capture() {
+	if (captured()) {
+		return;
+	}
+	for (unsigned i = 0; i < ROWS * COLUMNS; ++i) {
+		shadow[i].character = VIDEO_MEMORY[i].character;
+		shadow[i].attr = VIDEO_MEMORY[i].attr;
+	}
+	surface = shadow;
+	hideHardwareCursor();
+}
+
+void Cga::release() {
+	if (!captured()) {
+		return;
+	}
+	for (unsigned i = 0; i < ROWS * COLUMNS; ++i) {
+		VIDEO_MEMORY[i].character = shadow[i].character;
+		VIDEO_MEMORY[i].attr = shadow[i].attr;
+	}
+	surface = VIDEO_MEMORY;
+	moveCursor(cursor_offset);
+	showHardwareCursor();
+}
+
+bool Cga::captured() { return surface != VIDEO_MEMORY; }
 
 CgaWindow::CgaWindow(unsigned x, unsigned y, unsigned width, unsigned height, uint8_t attr, bool hardware_cursor)
     : left(x), top(y), width(width), height(height), attr(attr), hardware_cursor(hardware_cursor) {}

@@ -16,9 +16,24 @@ namespace Cga {
 		return static_cast<uint8_t>((bg & 0x7) << 4 | (fg & 0xF));
 	}
 
+	// Characters of code page 437 used for block graphics
+	constexpr char FULL_BLOCK = static_cast<char>(0xDB);
+	constexpr char LOWER_HALF_BLOCK = static_cast<char>(0xDC);
+	constexpr char UPPER_HALF_BLOCK = static_cast<char>(0xDF);
+
 	void put(unsigned x, unsigned y, char c, uint8_t attr);
 	void setHardwareCursor(unsigned x, unsigned y);
 	void hideHardwareCursor();
+	void showHardwareCursor();
+
+	// Full-screen mode for a single owner (e.g. a game). While the screen is captured,
+	// put() and all windows keep working, but on a hidden copy of the screen; only
+	// putVisible() reaches the display. release() shows the copy with everything written
+	// meanwhile. Call both while holding the guard (like all other screen output).
+	void capture();
+	void release();
+	bool captured();
+	void putVisible(unsigned x, unsigned y, char c, uint8_t attr);
 }  // namespace Cga
 
 // A rectangular area of the screen with its own cursor and scrolling

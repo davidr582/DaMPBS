@@ -138,7 +138,7 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 	{
 		GuardedSection section;
 		kout << online << " of " << Platform::cpuCount() << " CPU(s) running" << endl;
-		kout << "F1: memory stress  F2: memory info  F3: stack overflow  F5/F6/F7: kill thread F/E/A" << endl;
+		kout << "F1: mem stress  F2: mem info  F3: stack overflow  F4: SNAKE  F5/6/7: kill F/E/A" << endl;
 		kout << "F8: race  F9: ping  F10: null pointer  F11: int3  F12: shell core  Ctrl+Alt+Del" << endl;
 	}
 

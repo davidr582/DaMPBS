@@ -1,6 +1,7 @@
 #include "apps/shell.h"
 #include "apps/demo.h"
 #include "apps/memtest.h"
+#include "apps/snake.h"
 #include "arch/x86/lapic.h"
 #include "drivers/keyboard.h"
 #include "kernel/core.h"
@@ -24,6 +25,10 @@ namespace {
 
 	private:
 		void handle(const Key& key) {
+			if (Snake::running()) {
+				Snake::input(key);   // the game has the keyboard focus
+				return;
+			}
 			switch (key.special) {
 				case Key::F1:
 					MemTest::startStress();
@@ -33,6 +38,9 @@ namespace {
 					return;
 				case Key::F3:
 					MemTest::startStackOverflow();
+					return;
+				case Key::F4:
+					Snake::start();
 					return;
 				case Key::F5:
 					Demo::toggle(5);   // thread F, blocked on a semaphore

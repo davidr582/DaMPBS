@@ -25,7 +25,7 @@ make CPUS=8 run # number of emulated cores (default 4)
 | `kernel/sync/` | spin lock, ticket lock, interrupt-safe lock, semaphore, sleeping (bell/bellringer) |
 | `kernel/thread/` | threads, thread queues / waiting rooms, multiprocessor scheduler |
 | `kernel/memory/` | page frames, page tables + TLB shootdown, kernel heap, thread stacks |
-| `apps/`   | demo threads, shell thread (reads the keyboard), memory tests |
+| `apps/`   | demo threads, shell thread (reads the keyboard), memory tests, Snake |
 | `lib/`    | freestanding helpers: strings, output streams |
 
 ## Interrupt handling (prologue/epilogue model)
@@ -78,6 +78,15 @@ the thread currently runs on. A shell thread reads the keyboard and runs the tes
 - **TLB shootdown**: when a stack is unmapped, every other core is told by IPI to drop its cached
   translations, and the frames are reused only after all cores have answered.
 
+## Snake
+
+`apps/snake.cc` is a game in a thread of its own, started with `Scheduler::spawn()`. It takes
+over the screen with `Cga::capture()`: all other output (kout, demo lines, core windows) goes to a
+hidden copy of the screen meanwhile, which `Cga::release()` shows again when the game ends. Each
+text cell shows two square pixels using half block characters (80 x 48 pixels). The game sleeps
+between steps (`Bellringer::sleep`) and gets its keys from the shell, which hands over all key
+presses while the game runs. The status line shows the core the game thread is running on.
+
 ## Test keys
 
 | Key | Effect |
@@ -85,6 +94,7 @@ the thread currently runs on. A shell thread reads the keyboard and runs the tes
 | F1  | memory stress test: threads on all cores allocate, check and free memory, then exit |
 | F2  | memory statistics (free frames, thread stacks, heap) – compare before and after F1 |
 | F3  | a thread overflows its stack: caught by the guard pages (panic "stack overflow") |
+| F4  | **Snake** in full screen (arrows/WASD, P: pause, Enter: new game, Esc: back) – the rest of the system keeps running behind it |
 | F5 / F6 / F7 | kill thread F (blocked) / E (sleeping) / A (running), press again to restart it |
 | F8  | race test: all cores increment shared counters (unprotected / atomic / spin lock / ticket lock) |
 | F9  | send a test IPI to all other cores (each reports in its window) |

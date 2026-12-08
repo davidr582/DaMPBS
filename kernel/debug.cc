@@ -73,6 +73,7 @@ void Debug::haltOtherCores() {
 		LApic::sendNmiToOthers();  // NMI: reaches them even with interrupts disabled
 		Pit::delayMicroseconds(1000);
 	}
+	Cga::release();   // a full-screen app must not hide the error report
 }
 
 void panic(const char* message, const char* file, unsigned line) {
