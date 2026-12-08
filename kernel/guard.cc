@@ -46,17 +46,21 @@ namespace {
 	struct CoreState {
 		// read from interrupt context of the same core: volatile keeps the compiler honest
 		volatile bool active = false;
-		bool interrupts_were_enabled = false;   // state before enter(), restored by leave()
 		GateQueue queue;
 	};
 	CoreState states[Config::CPU_MAX];
 
-	// Run all pending epilogues of this core. Returns with interrupts disabled
+	// Important for threads: an epilogue may switch to another thread, and the current
+	// thread may continue later on a *different core*. So the core is looked up again
+	// after every epilogue instead of being remembered across it.
+
+	// Run all pending epilogues of the executing core. Returns with interrupts disabled
 	// and the queue empty, so nothing can be left behind when the caller unlocks.
-	void runPendingEpilogues(CoreState& state, unsigned cpu) {
+	void runPendingEpilogues() {
 		for (;;) {
 			CPU::disableInterrupts();
-			Gate* gate = state.queue.dequeue(cpu);
+			unsigned cpu = Core::id();
+			Gate* gate = states[cpu].queue.dequeue(cpu);
 			if (gate == nullptr) {
 				return;
 			}
@@ -66,32 +70,30 @@ namespace {
 	}
 
 	// Leave the epilogue level; interrupts stay disabled
-	void release(CoreState& state, unsigned cpu) {
-		runPendingEpilogues(state, cpu);
+	void release() {
+		runPendingEpilogues();
 		big_kernel_lock.unlock();
-		state.active = false;
+		states[Core::id()].active = false;
 	}
 }  // namespace
 
 void Guard::enter() {
-	bool enabled = CPU::saveAndDisableInterrupts();
+	CPU::disableInterrupts();
 	CoreState& state = states[Core::id()];
 	kassert(!state.active);
 	// From now on interrupts on this core queue their epilogues instead of taking the lock
 	state.active = true;
-	state.interrupts_were_enabled = enabled;
-	CPU::restoreInterrupts(enabled);
+	CPU::enableInterrupts();
 	big_kernel_lock.lock();
 }
 
+// Level 0 always runs with interrupts enabled. (Remembering the state of enter() per core
+// would be wrong as soon as threads move between cores.)
 void Guard::leave() {
 	CPU::disableInterrupts();
-	unsigned cpu = Core::id();
-	CoreState& state = states[cpu];
-	kassert(state.active);
-	bool enabled = state.interrupts_were_enabled;
-	release(state, cpu);
-	CPU::restoreInterrupts(enabled);
+	kassert(states[Core::id()].active);
+	release();
+	CPU::enableInterrupts();
 }
 
 bool Guard::active() {
@@ -114,6 +116,6 @@ void Guard::relay(Gate& gate) {
 	state.active = true;
 	big_kernel_lock.lock();
 	CPU::enableInterrupts();   // epilogues are interruptible
-	gate.epilogue();
-	release(state, cpu);       // returns with interrupts disabled, as the dispatcher expects
+	gate.epilogue();           // may switch threads: we might be on another core afterwards
+	release();                 // returns with interrupts disabled, as the dispatcher expects
 }

@@ -13,10 +13,11 @@
 class Gate;
 
 namespace Guard {
-	// Level 0 -> epilogue level (waits until no other core holds the guard)
+	// Level 0 -> epilogue level (waits until no other core holds the guard).
+	// Enables interrupts: they are always on at level 0 and epilogue level.
 	void enter();
-	// Run all epilogues queued on this core, then back to level 0
-	// (interrupts enabled again if they were enabled at enter())
+	// Run all epilogues queued on this core, then back to level 0 (interrupts enabled).
+	// With threads this may happen on a different core than enter().
 	void leave();
 	// Is the executing core at epilogue level?
 	bool active();

@@ -16,7 +16,7 @@ AS      := nasm
 LD      := ld
 OBJCOPY := objcopy
 
-CXX_SRC := $(shell find kernel arch drivers lib -name '*.cc')
+CXX_SRC := $(shell find kernel arch drivers apps lib -name '*.cc')
 ASM_SRC := $(shell find boot arch -name '*.asm')
 OBJS    := $(patsubst %,$(BUILD)/%.o,$(ASM_SRC) $(CXX_SRC))
 DEPS    := $(OBJS:.o=.d)

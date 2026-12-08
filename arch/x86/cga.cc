@@ -51,6 +51,12 @@ void CgaWindow::clear() {
 	setCursor(0, 0);
 }
 
+void CgaWindow::clearToEndOfLine() {
+	for (unsigned x = column; x < width; ++x) {
+		Cga::put(left + x, top + row, ' ', attr);
+	}
+}
+
 void CgaWindow::setCursor(unsigned column, unsigned row) {
 	this->column = column < width ? column : width - 1;
 	this->row = row < height ? row : height - 1;

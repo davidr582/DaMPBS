@@ -24,6 +24,8 @@ private:
 	static constexpr unsigned STATUS_EVERY = 10;  // ticks between status updates
 
 	uint64_t tick_count[Config::CPU_MAX] = {};
+
+	void showStatus(unsigned cpu);
 };
 
 extern Timer timer;

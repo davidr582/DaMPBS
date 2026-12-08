@@ -30,6 +30,8 @@ namespace Vector {
 		// inter-processor interrupts
 		PING = 0xF0,
 		RACE_TEST = 0xF1,
+		WAKEUP = 0xF2,
+		KILL = 0xF3,
 
 		SPURIOUS = 0xFF,
 	};

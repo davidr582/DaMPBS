@@ -31,6 +31,8 @@ public:
 	void write(const char* str, unsigned long length);
 	void write(char c);
 	void clear();
+	// Blank the rest of the current line (overwrite instead of clear+write avoids flicker)
+	void clearToEndOfLine();
 	void setAttribute(uint8_t attr) { this->attr = attr; }
 	void setCursor(unsigned column, unsigned row);
 

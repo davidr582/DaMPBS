@@ -6,10 +6,12 @@
 #include "arch/x86/lapic.h"
 #include "arch/x86/pic.h"
 #include "arch/x86/platform.h"
+#include "apps/demo.h"
 #include "drivers/keyboard.h"
 #include "drivers/timer.h"
 #include "kernel/guard.h"
 #include "kernel/racetest.h"
+#include "kernel/thread/scheduler.h"
 #include "kernel/console.h"
 #include "kernel/core.h"
 #include "kernel/debug.h"
@@ -86,12 +88,6 @@ namespace {
 			}
 		}
 	}
-
-	[[noreturn]] void idleForever() {
-		for (;;) {
-			CPU::idle();
-		}
-	}
 }  // namespace
 
 // Called by boot/entry.asm on the bootstrap processor, already in 64-bit long mode
@@ -108,6 +104,7 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 	Interrupts::assign(Vector::BREAKPOINT, breakpoint_gate);
 	Interrupts::assign(Vector::PING, ping_gate);
 	RaceTest::init();
+	Scheduler::init();
 
 	detectPlatform();
 	Pic::disable();
@@ -129,12 +126,13 @@ extern "C" [[noreturn]] void kernel_bsp_main(uint32_t multiboot_info_address) {
 	CPU::enableInterrupts();
 	{
 		GuardedSection section;
-		kout << online << " of " << Platform::cpuCount() << " CPU(s) running" << endl << endl;
-		kout << "Type something!   F8: race test   F9: ping other CPUs   F10: page fault" << endl;
-		kout << "F11: breakpoint   F12: who handles the keyboard   Ctrl+Alt+Del: reboot" << endl;
+		kout << online << " of " << Platform::cpuCount() << " CPU(s) running" << endl;
+		kout << "F7: kill/restart thread A  F8: race test  F9: ping  F10: page fault" << endl;
+		kout << "F11: breakpoint  F12: keyboard core  Ctrl+Alt+Del: reboot  Type something!" << endl;
 	}
 
-	idleForever();
+	Demo::start();
+	Scheduler::startCurrentCore();
 }
 
 // Called by boot/entry.asm on every application processor, already in 64-bit long mode
@@ -149,6 +147,5 @@ extern "C" [[noreturn]] void kernel_ap_main() {
 	Core::markOnline();
 
 	timer.startCurrentCore();
-	CPU::enableInterrupts();
-	idleForever();
+	Scheduler::startCurrentCore();
 }

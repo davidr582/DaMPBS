@@ -13,7 +13,7 @@
 namespace {
 	SerialPort serial(SerialPort::COM1);
 	IrqSpinlock serial_lock;
-	CgaWindow console_window(0, 0, Cga::COLUMNS, Console::MAIN_ROWS, Cga::attribute(Cga::LIGHT_GREY), true);
+	CgaWindow console_window(0, 0, Cga::COLUMNS, Console::KOUT_ROWS, Cga::attribute(Cga::LIGHT_GREY), true);
 
 	void writeSerial(const char* str, size_t length) {
 		LockGuard<IrqSpinlock> hold(serial_lock);

@@ -10,6 +10,8 @@ namespace {
 	constexpr uint8_t SEPARATOR = Cga::attribute(Cga::BLACK, Cga::LIGHT_GREY);
 }  // namespace
 
+uint8_t Console::coreColor(unsigned cpu) { return CORE_COLORS[cpu % sizeof(CORE_COLORS)]; }
+
 void Console::createCoreWindows(unsigned cpu_count) {
 	const unsigned status_row = MAIN_ROWS + 1;
 	const unsigned top = status_row + 1;
@@ -30,7 +32,7 @@ void Console::createCoreWindows(unsigned cpu_count) {
 
 		// one column of space between neighbouring windows
 		unsigned inner_width = cpu + 1 < cpu_count ? width - 1 : Cga::COLUMNS - left;
-		uint8_t color = CORE_COLORS[cpu % sizeof(CORE_COLORS)];
+		uint8_t color = coreColor(cpu);
 		CgaWindow& window = Core::local(cpu).out.window;
 		window = CgaWindow(left, top, inner_width, height, color);
 		window.clear();

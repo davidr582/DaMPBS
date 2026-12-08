@@ -10,6 +10,8 @@
 #include "kernel/console.h"
 #include "kernel/debug.h"
 
+class Thread;
+
 struct CoreLocal {
 	CoreLocal* self;   // must stay the first member: read through %gs:0
 	unsigned index;    // 0 .. Core::count()-1, 0 = bootstrap processor
@@ -17,6 +19,7 @@ struct CoreLocal {
 	WindowStream out;          // this core's screen window (use at epilogue level only)
 	WindowStream status;       // one-line status display above it (epilogue level only)
 	SerialLogStream debug;     // this core's buffer for dout()
+	Thread* current = nullptr; // thread running on this core (set by the scheduler)
 };
 
 namespace Core {

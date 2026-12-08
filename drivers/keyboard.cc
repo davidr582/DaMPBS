@@ -1,4 +1,5 @@
 #include "drivers/keyboard.h"
+#include "apps/demo.h"
 #include "arch/x86/ioapic.h"
 #include "arch/x86/lapic.h"
 #include "arch/x86/ps2.h"
@@ -67,6 +68,9 @@ void Keyboard::epilogue() {
 // For now: echo on the console and a few test functions (a reading API follows with threads)
 void Keyboard::onKey(const Key& key) {
 	switch (key.special) {
+		case Key::F7:
+			Demo::toggleFirst();
+			return;
 		case Key::F8:
 			RaceTest::start();
 			return;
